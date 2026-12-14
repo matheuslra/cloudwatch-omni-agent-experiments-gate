@@ -1,0 +1,9 @@
+{
+  "name": "noise-tolerant",
+  "caseCriteria": [{"evaluator": {"evaluatorId": "judge", "threshold": {"minScore": 0.8}}}],
+  "gates": [
+    {"metric": {"passRate": {}}, "bound": {"min": 0.8}},
+    {"metric": {"regressedCases": {}}, "bound": {"max": 0}},
+    {"metric": {"evaluatorAverage": {"evaluatorId": "judge"}}, "bound": {"vsControl": {"minDelta": -0.03, "mode": "ABSOLUTE"}}}
+  ]
+}

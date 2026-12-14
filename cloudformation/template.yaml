@@ -1,0 +1,155 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  CloudWatch Omni agent experiment used as a release gate: the experiment, its execution role,
+  its results log group, and a least-privilege policy for the CI identity that runs the gate.
+  Sample code for https://matheusarrais.com/blog/cloudwatch-omni-agent-experiments-gate/
+
+Parameters:
+  ExperimentName:
+    Type: String
+    Default: support-agent-release-gate
+    AllowedPattern: '[A-Za-z0-9._-]+'
+    Description: Name the gate step finds the experiment by (experiments run --experiment).
+  ServiceName:
+    Type: String
+    Default: support-agent
+    Description: The service.name on your agent's spans. It cannot change after the experiment exists.
+  EnvironmentName:
+    Type: String
+    Default: beta
+    Description: The environment the gate tests, for example beta. It cannot change after the experiment exists.
+  AgentBaseUrl:
+    Type: String
+    Default: https://agent.example.com
+    AllowedPattern: 'https://[^?#@]+'
+    Description: Scheme, host and port of the agent endpoint the gate calls. It cannot change after the experiment exists.
+  DatasetId:
+    Type: String
+    Default: ds-example
+    Description: ID of the AgentCore dataset the gate tests (agentcore:<DatasetId>@<version>).
+
+Resources:
+  # Run records land here, one log stream per run. The name must start with
+  # /aws/cloudwatch/experiments/ and the group must use the Standard log class.
+  ResultsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/cloudwatch/experiments/${ExperimentName}
+      LogGroupClass: STANDARD
+      RetentionInDays: 90
+
+  # CloudWatch assumes this role to write run records. The conditions limit it to
+  # experiments in this account and Region.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:experiment/*
+      Policies:
+        - PolicyName: write-run-records
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # A list call: the service checks that the results log group exists by name prefix.
+              - Sid: DescribeLogGroups
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: '*'
+              - Sid: ResultsLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:GetLogEvents
+                Resource:
+                  - !GetAtt ResultsLogGroup.Arn
+                  - !Sub ${ResultsLogGroup.Arn}:*
+
+  Experiment:
+    Type: AWS::CloudWatch::Experiment
+    Properties:
+      Name: !Ref ExperimentName
+      Description: Release gate for the agent. Runs from CI with a rule and --control latest-passed.
+      ExperimentType: DATASET
+      Target:
+        ServiceName: !Ref ServiceName
+        Environment: !Ref EnvironmentName
+        Definition:
+          HttpsEndpoint:
+            BaseUrl: !Ref AgentBaseUrl
+      ExperimentConfig:
+        Dataset:
+          ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+          ResultsLogGroup: !Ref ResultsLogGroup
+          CollectTraceStats: false
+
+  # Attach this to the identity your pipeline uses (for example a GitHub OIDC role).
+  # The gate runs from your code, so the caller scores with its own credentials.
+  GateCallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets a CI job run the release gate against one experiment.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # Runs have no ARN of their own: run actions are authorized on the experiment's ARN.
+          - Sid: RunTheGate
+            Effect: Allow
+            Action:
+              - cloudwatch:GetExperiment
+              - cloudwatch:StartExperimentRun
+              - cloudwatch:GetExperimentRun
+              - cloudwatch:ListExperimentRuns
+              - cloudwatch:PutExperimentRunResults
+              - cloudwatch:CompleteExperimentRun
+              - cloudwatch:StopExperimentRun
+            Resource: !GetAtt Experiment.Arn
+          # The CLI finds the experiment by name, and the list call is not scoped to one ARN.
+          - Sid: FindTheExperiment
+            Effect: Allow
+            Action: cloudwatch:ListExperiments
+            Resource: '*'
+          # Built-in evaluators are named in your own account and Region.
+          - Sid: ScoreWithTheRulesEvaluators
+            Effect: Allow
+            Action:
+              - bedrock-agentcore:GetEvaluator
+              - bedrock-agentcore:Evaluate
+            Resource:
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:evaluator/Builtin.Correctness
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:evaluator/Builtin.GoalSuccessRate
+              - !Sub arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:evaluator/Builtin.Helpfulness
+          - Sid: LoadTheDataset
+            Effect: Allow
+            Action: bedrock-agentcore:GetDataset
+            Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:dataset/${DatasetId}
+          - Sid: CollectTheAgentsSpans
+            Effect: Allow
+            Action:
+              - logs:StartQuery
+              - logs:GetQueryResults
+            Resource:
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:aws/spans
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:aws/spans:*
+
+Outputs:
+  ExperimentId:
+    Value: !GetAtt Experiment.ExperimentId
+  ExperimentArn:
+    Value: !GetAtt Experiment.Arn
+  ExecutionRoleArn:
+    Value: !GetAtt ExecutionRole.Arn
+  ResultsLogGroupName:
+    Value: !Ref ResultsLogGroup
+  GateCallerPolicyArn:
+    Value: !Ref GateCallerPolicy

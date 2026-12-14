@@ -1,0 +1,12 @@
+{"case_id": "return-window", "input": "What is your return window?", "expected_response": "30 days"}
+{"case_id": "refund-time", "input": "How long does refund time take?", "expected_response": "5 to 7 business days"}
+{"case_id": "shipping-cost", "input": "What is the shipping cost?", "expected_response": "free on orders over $50"}
+{"case_id": "track-order", "input": "How do I track order 1234?", "expected_response": "tracking link"}
+{"case_id": "change-address", "input": "Can I change address after ordering?", "expected_response": "until the order ships"}
+{"case_id": "cancel-order", "input": "How do I cancel order 1234?", "expected_response": "until it ships"}
+{"case_id": "gift-card", "input": "Does my gift card expire?", "expected_response": "never expire"}
+{"case_id": "warranty", "input": "What warranty do laptops have?", "expected_response": "one-year warranty"}
+{"case_id": "international", "input": "Do you offer international shipping?", "expected_response": "40 countries"}
+{"case_id": "price-match", "input": "Do you price match?", "expected_response": "14 days"}
+{"case_id": "store-pickup", "input": "Is store pickup available?", "expected_response": "two hours"}
+{"case_id": "student-discount", "input": "Is there a student discount?", "expected_response": "10%"}

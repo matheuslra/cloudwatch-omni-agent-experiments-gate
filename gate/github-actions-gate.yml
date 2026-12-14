@@ -1,0 +1,50 @@
+# Copy into your agent repo's .github/workflows/ and adjust the env block.
+# Deploy the change to the endpoint in gate/agent-spec.json before this job runs: the gate tests
+# whatever the endpoint serves when the run starts.
+name: Agent release gate
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write # for aws-actions/configure-aws-credentials with GitHub OIDC
+
+env:
+  EXPERIMENT: support-agent-release-gate
+  SERVICE_NAME: support-agent
+  ENVIRONMENT: beta
+  DATASET: agentcore:ds-example@1 # pin a published version; without @<version> the run tests the draft
+  # The CLI ignores AWS_REGION. Set the Region your agent's traces reach, or it uses us-east-1.
+  OMNI_EXPERIMENTS_REGION: us-east-1
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.GATE_ROLE_ARN }} # a role with the stack's GateCallerPolicy attached
+          aws-region: ${{ env.OMNI_EXPERIMENTS_REGION }}
+      - name: Install the Experiments SDK
+        run: pip install "omni-experiments[agentcore] @ git+https://github.com/aws-observability/cloudwatch-omni-experiments-sdk-python"
+      - name: Check credentials, dataset, scoring permissions and spans
+        run: |
+          experiments check --agent-endpoint gate/agent-spec.json --dataset "$DATASET" \
+            --service-name "$SERVICE_NAME"
+      # The exit code is the verdict: 0 passed, 1 failed a check, 2 did not finish,
+      # 3 setup error (including no passing run yet for --control latest-passed).
+      - name: Run the gate
+        env:
+          AGENT_TOKEN: ${{ secrets.AGENT_TOKEN }}
+        run: |
+          experiments run --experiment "$EXPERIMENT" \
+            --agent-endpoint gate/agent-spec.json \
+            --service-name "$SERVICE_NAME" --environment "$ENVIRONMENT" \
+            --dataset "$DATASET" --rule gate/rule.json --control latest-passed \
+            --metadata gitCommit="$GITHUB_SHA"

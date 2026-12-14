@@ -1,0 +1,5 @@
+{
+  "name": "no-score-regressions",
+  "caseCriteria": [{"evaluator": {"evaluatorId": "judge", "threshold": {"minScore": 0.8}}}],
+  "gates": [{"metric": {"regressedScores": {}}}]
+}

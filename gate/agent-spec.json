@@ -1,0 +1,7 @@
+{
+  "url": "https://agent.example.com/invoke",
+  "request": {"template": {"prompt": "{{input}}", "sessionId": "{{sessionId}}"}},
+  "response": {"outputPath": "result"},
+  "auth": "ENV:AGENT_TOKEN",
+  "timeoutSeconds": 60
+}

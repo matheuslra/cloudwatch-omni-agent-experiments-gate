@@ -1,0 +1,5 @@
+{
+  "name": "floor-only",
+  "caseCriteria": [{"evaluator": {"evaluatorId": "judge", "threshold": {"minScore": 0.8}}}],
+  "gates": [{"metric": {"passRate": {}}, "bound": {"min": 0.8}}]
+}
